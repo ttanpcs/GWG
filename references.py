@@ -11,8 +11,14 @@ from reportlab.lib import colors
 from reportlab.pdfgen import canvas
 from PyPDF2 import PdfReader, PdfWriter
 from math import ceil
+from enum import Enum
 
 SUBLIST_SIZE = 4
+
+class Adapter(Enum):
+    NOTION = 1
+    ANYTYPE = 2
+
 
 class GuitarReference:
     def __init__(self, name, link, capo, status):
@@ -155,11 +161,61 @@ class GuitarReferenceGenerator:
             story.append(Spacer(1, 12))
 
         pdf_document.build(story)
-def get_all_references():
+
+def get_all_anytype_references():
+    BASE_URL = "http://127.0.0.1:31009"
     basedir = Path(os.path.abspath(os.path.dirname(__file__)))
     secret_path = basedir / 'secret.json'
     with open (secret_path, 'r') as f:
-        secret = json.load(f)
+        secret = json.load(f)["anytype"]
+        headers = {
+            "Authorization": f'Bearer {secret["api_key"]}',
+            "Accept": "application/json",
+        }
+    url = f"{BASE_URL}/v2/spaces/{secret['space_id']}/objects"
+    offset = 0
+    useful_data = []
+
+    while True:
+        resp = requests.get(
+            url,
+            headers=headers,
+            params={"fields": "name,type", "offset": offset, "limit": 100},
+            timeout=15,
+        )
+        if not resp.ok:
+            raise RuntimeError(f"HTTP {resp.status_code}: {resp.text}")
+
+        data = resp.json()
+        items = data.get("data")
+        if not items:
+            break
+
+        for item in items:
+            if item.get("type") != "tonez": # also add condition to check if its guitar or not.
+                continue
+            # now generate guitar reference objects from the item
+            item_specifics = requests.get(url + f"/{item.get('id')}", headers=headers, timeout=15).json().get("properties")
+            if item_specifics.get("instrument") == ["Guitar"]:
+                useful_data.append(GuitarReference(
+                    name=item_specifics.get("name"),
+                    link=item_specifics.get("link"),
+                    capo=item_specifics.get("capo"),
+                    status=item_specifics.get("practice_status")[0],
+                ))
+        pagination = data.get("pagination") if isinstance(data.get("pagination"), dict) else {}
+        has_more = data.get("has_more", pagination.get("has_more"))
+        if has_more is False:
+            break
+
+        offset += len(items)   
+    return GuitarReferenceGenerator(useful_data)
+
+def get_all_notion_references():
+    basedir = Path(os.path.abspath(os.path.dirname(__file__)))
+    secret_path = basedir / 'secret.json'
+    with open (secret_path, 'r') as f:
+        secret = json.load(f)["notion"]
         headers = {
             "Authorization": f'Bearer {secret["secret"]}',
             "Content-Type": "application/json",
@@ -192,10 +248,18 @@ def get_all_references():
 
         return GuitarReferenceGenerator(useful_data)
 
-def generate_reference_page(file_path, temp_file_path="tmp.pdf"):
+def get_all_references(adapter):
+    if adapter == Adapter.NOTION:
+        return get_all_notion_references()
+    elif adapter == Adapter.ANYTYPE:
+        return get_all_anytype_references()
+    else:
+        raise ValueError("Unsupported adapter type.")
+
+def generate_reference_page(file_path, temp_file_path="tmp.pdf", adapter=Adapter.ANYTYPE):
     pdf_writer = PdfWriter()
     pdf_document = SimpleDocTemplate(temp_file_path)
-    references = get_all_references()
+    references = get_all_references(adapter)
     references.draw(pdf_document)
     pdf_writer.append(file_path)
     pdf_writer.append(temp_file_path)
