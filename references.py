@@ -15,12 +15,11 @@ from math import ceil
 SUBLIST_SIZE = 4
 
 class GuitarReference:
-    def __init__(self, name, link, capo, status, bpm):
+    def __init__(self, name, link, capo, status):
         self.name = name
         self.link = link
         self.capo = capo
         self.status = status
-        self.bpm = bpm
     def __str__(self):
         return f'{self.name}'
 
@@ -105,7 +104,7 @@ class GuitarReferenceGenerator:
         # --- Section: Metronome ---
         story.append(Paragraph("<b>Metronome Focus</b>", styles['Heading2']))
         metronome_data_raw = [
-            Paragraph(f'<a href="{val.link}">{val.name}</a><br/>BPM: {val.bpm or "TBD"} | Capo: {val.capo}', styles['BodyText']) 
+            Paragraph(f'<a href="{val.link}">{val.name}</a><br/>Capo: {val.capo}', styles['BodyText']) 
             for val in self.metronome_references
         ]
         
@@ -186,7 +185,6 @@ def get_all_references():
             page["properties"]["Link"]["url"], 
             page["properties"]["Capo"]["number"],
             page["properties"]["Status"]["status"]["name"],
-            page["properties"]["BPM"]["number"],
             )
             for page in results
             if len(page["properties"]["Instrument"]["multi_select"]) == 1 and page["properties"]["Instrument"]["multi_select"][0].get("name") == "Guitar"
